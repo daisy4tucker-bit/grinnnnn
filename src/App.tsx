@@ -17,6 +17,10 @@ import { AdminChatConsole } from './components/AdminChatConsole';
 import { Profile, ChatMessage, Conversation, FilterState, TapType, ProfileReport, SignInRecord } from './types';
 import { INITIAL_PROFILES, INITIAL_CONVERSATIONS } from './data/mockProfiles';
 import { broadcastChatEvent, subscribeToChatEvents } from './utils/chatSync';
+import {
+  notifyAdminTelegramAndTranslate,
+  subscribeToTelegramAdminReplies,
+} from './utils/telegramTranslate';
 
 const DEFAULT_FILTERS: FilterState = {
   onlineOnly: false,
@@ -257,6 +261,17 @@ export default function App() {
     };
     setReports((prev) => [newReport, ...prev]);
 
+    // Translate non-English report details to English and notify admin Telegram bot
+    const reportText = [reason, details].filter(Boolean).join(' — ');
+    void notifyAdminTelegramAndTranslate({
+      profileId,
+      profileName: target?.name || 'User',
+      senderRole: 'visitor',
+      eventKind: 'report',
+      text: reportText,
+      timestamp: newReport.timestamp,
+    });
+
     if (autoBlock) {
       handleBlockProfile(profileId);
     }
@@ -353,11 +368,93 @@ export default function App() {
           if (prev.some((r) => r.id === record.id)) return prev;
           return [record, ...prev];
         });
+      } else if (event.type === 'MESSAGE_TRANSLATED' && event.profileId && event.messageId) {
+        const pid = event.profileId;
+        const mid = event.messageId;
+        setConversations((prev) => {
+          const raw = prev[pid];
+          if (!raw) return prev;
+          const conv = getSafeConversation(raw, pid);
+          const updatedMessages = conv.messages.map((m) =>
+            m.id === mid
+              ? {
+                  ...m,
+                  translatedText: event.translatedText,
+                  detectedLanguage: event.detectedLanguage,
+                  isNonEnglish: event.isNonEnglish,
+                }
+              : m
+          );
+          const updatedLast =
+            conv.lastMessage?.id === mid
+              ? {
+                  ...conv.lastMessage,
+                  translatedText: event.translatedText,
+                  detectedLanguage: event.detectedLanguage,
+                  isNonEnglish: event.isNonEnglish,
+                }
+              : conv.lastMessage;
+          return {
+            ...prev,
+            [pid]: {
+              ...conv,
+              lastMessage: updatedLast,
+              messages: updatedMessages,
+            },
+          };
+        });
       }
     });
 
     return () => {
       unsubscribe();
+    };
+  }, [activeChatProfile]);
+
+  // Subscribe to real-time admin replies sent from the Telegram bot (already translated to user's language)
+  useEffect(() => {
+    const unsubscribeTelegram = subscribeToTelegramAdminReplies((reply) => {
+      const pid = reply.profileId;
+      const incomingMsg: ChatMessage = {
+        id: reply.id,
+        senderId: pid,
+        text: reply.text,
+        timestamp: reply.timestamp,
+        read: activeChatProfile?.id === pid,
+        originalEnglishText: reply.originalEnglishText,
+        targetLanguage: reply.targetLanguage,
+        viaTelegramBot: true,
+        isNonEnglish: reply.translatedFromEnglish,
+        translatedText: reply.translatedFromEnglish ? reply.originalEnglishText : undefined,
+        detectedLanguage: reply.targetLanguage,
+      };
+
+      setConversations((prev) => {
+        const currentConv = getSafeConversation(prev[pid], pid, incomingMsg);
+        if (currentConv.messages.some((m) => m.id === incomingMsg.id)) {
+          return prev;
+        }
+        return {
+          ...prev,
+          [pid]: {
+            ...currentConv,
+            lastMessage: incomingMsg,
+            unreadCount: activeChatProfile?.id === pid ? 0 : currentConv.unreadCount + 1,
+            messages: [...currentConv.messages, incomingMsg],
+          },
+        };
+      });
+
+      broadcastChatEvent({
+        type: 'NEW_MESSAGE',
+        profileId: pid,
+        senderRole: 'escort',
+        message: incomingMsg,
+      });
+    });
+
+    return () => {
+      unsubscribeTelegram();
     };
   }, [activeChatProfile]);
 
@@ -406,6 +503,80 @@ export default function App() {
     setViewMode('web');
   };
 
+  // Attach an English translation to a stored message and sync across tabs
+  const applyMessageTranslation = (
+    profileId: string,
+    messageId: string,
+    translatedText: string,
+    detectedLanguage: string,
+    isNonEnglish: boolean
+  ) => {
+    setConversations((prev) => {
+      const raw = prev[profileId];
+      if (!raw) return prev;
+      const conv = getSafeConversation(raw, profileId);
+      const updatedMessages = conv.messages.map((m) =>
+        m.id === messageId
+          ? { ...m, translatedText, detectedLanguage, isNonEnglish }
+          : m
+      );
+      const updatedLast =
+        conv.lastMessage?.id === messageId
+          ? { ...conv.lastMessage, translatedText, detectedLanguage, isNonEnglish }
+          : conv.lastMessage;
+      return {
+        ...prev,
+        [profileId]: {
+          ...conv,
+          lastMessage: updatedLast,
+          messages: updatedMessages,
+        },
+      };
+    });
+
+    broadcastChatEvent({
+      type: 'MESSAGE_TRANSLATED',
+      profileId,
+      messageId,
+      translatedText,
+      detectedLanguage,
+      isNonEnglish,
+    });
+  };
+
+  // Forward message to admin Telegram bot with automatic non-English -> English translation
+  const forwardToAdminTelegram = (
+    profileId: string,
+    msg: ChatMessage,
+    senderRole: 'visitor' | 'escort'
+  ) => {
+    if (msg.viaTelegramBot) return;
+    const target = profiles.find((p) => p.id === profileId);
+    void notifyAdminTelegramAndTranslate({
+      profileId,
+      profileName: target?.name || profileId,
+      senderRole,
+      text: msg.text,
+      originalEnglishText: msg.originalEnglishText,
+      targetLanguage: msg.targetLanguage,
+      timestamp: msg.timestamp,
+      tapType: msg.tapType,
+      mediaType: msg.mediaType,
+      isLocation: msg.isLocation,
+      locationName: msg.locationName,
+    }).then((res) => {
+      if (res?.translation && res.translation.isNonEnglish && !msg.originalEnglishText) {
+        applyMessageTranslation(
+          profileId,
+          msg.id,
+          res.translation.translatedText,
+          res.translation.detectedLanguage,
+          true
+        );
+      }
+    });
+  };
+
   // Send a message (supporting bilateral sending, photos, videos, expiring media with zero bot AI suggestions)
   const handleSendMessage = (profileId: string, text: string, options?: Partial<ChatMessage>) => {
     const timeNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -439,6 +610,9 @@ export default function App() {
       senderRole: isPartner ? 'escort' : 'visitor',
       message: newMsg,
     });
+
+    // Translate non-English text to English and forward to admin Telegram bot
+    forwardToAdminTelegram(profileId, newMsg, isPartner ? 'escort' : 'visitor');
   };
 
   // Send a Tap
@@ -470,6 +644,8 @@ export default function App() {
       senderRole: asPartner ? 'escort' : 'visitor',
       message: tapMsg,
     });
+
+    forwardToAdminTelegram(profile.id, tapMsg, asPartner ? 'escort' : 'visitor');
   };
 
   // Send expiring photo
@@ -505,6 +681,8 @@ export default function App() {
       senderRole: asPartner ? 'escort' : 'visitor',
       message: expMsg,
     });
+
+    forwardToAdminTelegram(profileId, expMsg, asPartner ? 'escort' : 'visitor');
   };
 
   // Send location pin
@@ -537,6 +715,8 @@ export default function App() {
       senderRole: asPartner ? 'escort' : 'visitor',
       message: locMsg,
     });
+
+    forwardToAdminTelegram(profileId, locMsg, asPartner ? 'escort' : 'visitor');
   };
 
   // Expire view-once message once viewed
@@ -599,6 +779,8 @@ export default function App() {
       senderRole: 'escort',
       message: escortMsg,
     });
+
+    forwardToAdminTelegram(profileId, escortMsg, 'escort');
   };
 
   const handleSendTapAsEscort = (profile: Profile, tap: TapType) => {
@@ -629,6 +811,8 @@ export default function App() {
       senderRole: 'escort',
       message: tapMsg,
     });
+
+    forwardToAdminTelegram(profile.id, tapMsg, 'escort');
   };
 
   const handleSendMediaAsEscort = (
@@ -671,6 +855,8 @@ export default function App() {
       senderRole: 'escort',
       message: mediaMsg,
     });
+
+    forwardToAdminTelegram(profileId, mediaMsg, 'escort');
   };
 
   const handleLoginSuccess = (userData: {
@@ -847,6 +1033,7 @@ export default function App() {
           onSendMessageAsEscort={handleSendMessageAsEscort}
           onSendTapAsEscort={handleSendTapAsEscort}
           onSendMediaAsEscort={handleSendMediaAsEscort}
+          onUpdateMessageTranslation={applyMessageTranslation}
           onMarkConversationAsRead={(id) => {
             setConversations((prev) => {
               if (!prev[id]) return prev;

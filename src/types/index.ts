@@ -80,6 +80,12 @@ export interface ChatMessage {
   read: boolean;
   readAt?: string;
   deliveryStatus?: 'sent' | 'delivered' | 'read';
+  translatedText?: string;
+  detectedLanguage?: string;
+  isNonEnglish?: boolean;
+  originalEnglishText?: string;
+  targetLanguage?: string;
+  viaTelegramBot?: boolean;
 }
 
 export interface Conversation {

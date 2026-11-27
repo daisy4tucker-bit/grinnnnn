@@ -5,11 +5,20 @@ import {
   ExternalLink, User, Clock, ArrowLeft, X, Sparkles, MessageSquare, ChevronRight, Flag,
   KeyRound, Copy, Trash2, Lock, ShieldCheck, ShieldAlert, LogOut, Radio, UserCheck,
   UserX, ToggleLeft, ToggleRight, Settings, Plus, Search, Filter, HelpCircle, CheckCircle2,
-  Calendar, Phone, DollarSign, Bookmark, FileText, Mic
+  Calendar, Phone, DollarSign, Bookmark, FileText, Mic, Languages
 } from 'lucide-react';
 import { Profile, ChatMessage, Conversation, TapType, ProfileReport, SignInRecord } from '../types';
 import { broadcastChatEvent, subscribeToChatEvents } from '../utils/chatSync';
 import { getConversationRecencyScore } from '../utils/timeUtils';
+import {
+  getTelegramBotStatus,
+  sendTestTelegramTranslation,
+  translateTextToEnglish,
+  translateEnglishToTargetLanguage,
+  TelegramStatusResponse,
+  TranslationResult,
+  OutboundTranslationResult,
+} from '../utils/telegramTranslate';
 
 export type ProviderStatus = 'away' | 'in_session' | 'available';
 export type LeadBookingStage = 'inquiry' | 'rates_sent' | 'pending_confirmation' | 'booked' | 'vip' | 'archived';
@@ -20,6 +29,13 @@ interface AdminChatConsoleProps {
   onSendMessageAsEscort: (profileId: string, text: string, options?: Partial<ChatMessage>) => void;
   onSendTapAsEscort: (profile: Profile, tap: TapType) => void;
   onSendMediaAsEscort: (profileId: string, mediaType: 'image' | 'video', url: string, isExpiring?: boolean, caption?: string) => void;
+  onUpdateMessageTranslation?: (
+    profileId: string,
+    messageId: string,
+    translatedText: string,
+    detectedLanguage: string,
+    isNonEnglish: boolean
+  ) => void;
   onMarkConversationAsRead?: (profileId: string, byRole: 'visitor' | 'escort') => void;
   reports?: ProfileReport[];
   onResolveReport?: (reportId: string) => void;
@@ -46,6 +62,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   onSendMessageAsEscort,
   onSendTapAsEscort,
   onSendMediaAsEscort,
+  onUpdateMessageTranslation,
   onMarkConversationAsRead,
   reports = [],
   onResolveReport,
@@ -71,9 +88,11 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
 
   const [masterPassword, setMasterPassword] = useState<string>(() => {
     try {
-      return localStorage.getItem('grindr_admin_master_password') || 'admin2026';
+      const saved = localStorage.getItem('grindr_admin_master_password');
+      if (saved && saved !== 'admin2026') return saved;
+      return 'Grindradmin100!';
     } catch {
-      return 'admin2026';
+      return 'Grindradmin100!';
     }
   });
 
@@ -200,6 +219,21 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [liveSyncPulse, setLiveSyncPulse] = useState(false);
 
+  // Telegram bot & auto-translation state
+  const [telegramStatus, setTelegramStatus] = useState<TelegramStatusResponse | null>(null);
+  const [translatingMsgId, setTranslatingMsgId] = useState<string | null>(null);
+  const [autoTranslateReplies, setAutoTranslateReplies] = useState<boolean>(true);
+  const [isTranslatingReply, setIsTranslatingReply] = useState<boolean>(false);
+  const [testSampleText, setTestSampleText] = useState('Hola, ¿estás disponible esta noche para una cita?');
+  const [testAdminReply, setTestAdminReply] = useState("Yes, I'm available tonight at 8:00 PM! Would you like incall or outcall?");
+  const [testLoading, setTestLoading] = useState(false);
+  const [testResult, setTestResult] = useState<{
+    translation: TranslationResult;
+    replyTranslation: OutboundTranslationResult | null;
+    telegram: { configured: boolean; sent: boolean; error?: string };
+  } | null>(null);
+  const [testError, setTestError] = useState<string | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const chatBottomRef = useRef<HTMLDivElement>(null);
@@ -212,6 +246,23 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
     lastMessage: rawConv?.lastMessage || { id: '0', senderId: 'me', text: '', timestamp: '', read: true },
     messages: Array.isArray(rawConv?.messages) ? rawConv.messages : [],
   };
+
+  // Detect the client's most recent non-English language in this thread for outbound reply translation
+  const clientDetectedLanguage = useMemo(() => {
+    const msgs = currentConversation.messages;
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i];
+      if (
+        m.senderId === 'me' &&
+        m.isNonEnglish &&
+        m.detectedLanguage &&
+        m.detectedLanguage.trim().toLowerCase() !== 'english'
+      ) {
+        return m.detectedLanguage.trim();
+      }
+    }
+    return null;
+  }, [currentConversation.messages]);
 
   // Scroll to bottom when conversation updates
   useEffect(() => {
@@ -234,6 +285,58 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
     return () => unsub();
   }, []);
 
+  // Load server Telegram bot & translation readiness status when authenticated
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    void getTelegramBotStatus().then((status) => {
+      if (!cancelled) setTelegramStatus(status);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
+
+  const handleManualTranslateMessage = async (msg: ChatMessage) => {
+    if (!msg.text || !selectedProfile || translatingMsgId === msg.id) return;
+    setTranslatingMsgId(msg.id);
+    try {
+      const result = await translateTextToEnglish(msg.text);
+      if (onUpdateMessageTranslation) {
+        onUpdateMessageTranslation(
+          selectedProfile.id,
+          msg.id,
+          result.translatedText,
+          result.detectedLanguage,
+          result.isNonEnglish
+        );
+      }
+    } catch {
+      // Ignore individual manual translate failure silently
+    } finally {
+      setTranslatingMsgId(null);
+    }
+  };
+
+  const handleTestTelegramTranslation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!testSampleText.trim() || testLoading) return;
+    setTestLoading(true);
+    setTestError(null);
+    setTestResult(null);
+    try {
+      const result = await sendTestTelegramTranslation(
+        testSampleText.trim(),
+        testAdminReply.trim() || undefined
+      );
+      setTestResult(result);
+    } catch (err) {
+      setTestError(err instanceof Error ? err.message : 'Test failed.');
+    } finally {
+      setTestLoading(false);
+    }
+  };
+
   // -------------------------------------------------------------
   // AUTHENTICATION HANDLERS
   // -------------------------------------------------------------
@@ -242,7 +345,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
     setLoginError(null);
 
     // Validate Master Password
-    if (loginPassword.trim() === masterPassword || loginPassword.trim() === 'admin2026') {
+    if (loginPassword.trim() === masterPassword || loginPassword.trim() === 'Grindradmin100!') {
       setIsAuthenticated(true);
       sessionStorage.setItem('grindr_admin_session_auth', 'true');
       if (loginRemember) {
@@ -281,11 +384,29 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   // -------------------------------------------------------------
   // CHAT REPLY DISPATCH HANDLERS
   // -------------------------------------------------------------
-  const handleSendReply = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!adminReplyText.trim() || !selectedProfile) return;
-    const text = adminReplyText.trim();
-    setAdminReplyText('');
+  const dispatchEscortReplyWithTranslation = async (rawText: string) => {
+    if (!selectedProfile || !rawText.trim()) return;
+    const text = rawText.trim();
+
+    if (autoTranslateReplies && clientDetectedLanguage) {
+      setIsTranslatingReply(true);
+      try {
+        const translated = await translateEnglishToTargetLanguage(text, clientDetectedLanguage);
+        onSendMessageAsEscort(selectedProfile.id, translated.translatedText, {
+          senderId: selectedProfile.id,
+          originalEnglishText: text,
+          targetLanguage: clientDetectedLanguage,
+          isNonEnglish: true,
+          translatedText: text,
+          detectedLanguage: clientDetectedLanguage,
+        });
+        return;
+      } catch {
+        // Fallback to sending original English text if translation fails
+      } finally {
+        setIsTranslatingReply(false);
+      }
+    }
 
     // Send reply strictly acting AS the selected provider
     onSendMessageAsEscort(selectedProfile.id, text, {
@@ -293,12 +414,18 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
     });
   };
 
-  const handleSendQuickCanned = (phrase: string) => {
-    if (!selectedProfile) return;
-    onSendMessageAsEscort(selectedProfile.id, phrase, {
-      senderId: selectedProfile.id,
-    });
+  const handleSendReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminReplyText.trim() || !selectedProfile || isTranslatingReply) return;
+    const text = adminReplyText.trim();
+    setAdminReplyText('');
+    await dispatchEscortReplyWithTranslation(text);
+  };
+
+  const handleSendQuickCanned = async (phrase: string) => {
+    if (!selectedProfile || isTranslatingReply) return;
     setActiveMediaTab('none');
+    await dispatchEscortReplyWithTranslation(phrase);
   };
 
   const handleAddCustomCanned = (e: React.FormEvent) => {
@@ -568,7 +695,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
               </label>
 
               <span className="text-[11px] text-amber-400/80 font-mono">
-                Default: admin2026
+                Authorized Access Only
               </span>
             </div>
 
@@ -1102,6 +1229,11 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                           <span className={isVisitor ? 'text-[#ffce00]' : 'text-amber-400'}>
                             {senderTag}
                           </span>
+                          {msg.viaTelegramBot && (
+                            <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[9px] font-black uppercase tracking-wide">
+                              Telegram Bot
+                            </span>
+                          )}
                           <span>·</span>
                           <span>{msg.timestamp}</span>
                         </div>
@@ -1138,9 +1270,32 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                           </div>
                         )}
 
-                        {/* Delivery receipts */}
+                        {/* Outbound translated reply reference (Admin English → Client language) */}
+                        {!isVisitor && msg.originalEnglishText && msg.targetLanguage ? (
+                          <div className="mt-1 px-3 py-2 rounded-xl bg-sky-500/10 border border-sky-400/30 text-xs max-w-[85%] space-y-0.5">
+                            <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wide text-sky-300">
+                              <Languages className="w-3 h-3" />
+                              <span>
+                                Admin English → {msg.targetLanguage}
+                                {msg.viaTelegramBot ? ' · via Telegram Bot' : ''}
+                              </span>
+                            </div>
+                            <p className="text-sky-100 leading-snug break-words">{msg.originalEnglishText}</p>
+                          </div>
+                        ) : msg.isNonEnglish && msg.translatedText ? (
+                          /* Automatic English translation box for non-English incoming messages */
+                          <div className="mt-1 px-3 py-2 rounded-xl bg-sky-500/10 border border-sky-400/30 text-xs max-w-[85%] space-y-0.5">
+                            <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wide text-sky-300">
+                              <Languages className="w-3 h-3" />
+                              <span>English ({msg.detectedLanguage || 'Auto'} → EN · Telegram Bot)</span>
+                            </div>
+                            <p className="text-sky-100 leading-snug break-words">{msg.translatedText}</p>
+                          </div>
+                        ) : null}
+
+                        {/* Delivery receipts + on-demand translate option */}
                         {!isVisitor ? (
-                          <div className="flex items-center gap-1 text-[9px] mt-0.5 px-1">
+                          <div className="flex items-center gap-2 text-[9px] mt-0.5 px-1">
                             {msg.read || msg.deliveryStatus === 'read' ? (
                               <span className="flex items-center gap-1 text-amber-400 font-bold">
                                 <CheckCheck className="w-3.5 h-3.5 text-amber-400" />
@@ -1153,13 +1308,35 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                                 <span>Delivered to Client</span>
                               </span>
                             )}
+                            {msg.text && !msg.isNonEnglish && onUpdateMessageTranslation && (
+                              <button
+                                onClick={() => handleManualTranslateMessage(msg)}
+                                disabled={translatingMsgId === msg.id}
+                                className="text-sky-400/80 hover:text-sky-300 font-bold flex items-center gap-0.5 cursor-pointer disabled:opacity-50"
+                                title="Translate to English"
+                              >
+                                <Languages className="w-2.5 h-2.5" />
+                                <span>{translatingMsgId === msg.id ? 'Translating...' : 'Translate'}</span>
+                              </button>
+                            )}
                           </div>
                         ) : (
-                          <div className="flex items-center gap-1 text-[9px] mt-0.5 px-1">
+                          <div className="flex items-center gap-2 text-[9px] mt-0.5 px-1">
                             <span className="flex items-center gap-1 text-emerald-400 font-semibold">
                               <CheckCheck className="w-3 h-3 text-emerald-400" />
                               <span>Received by Dispatcher</span>
                             </span>
+                            {msg.text && !msg.isNonEnglish && onUpdateMessageTranslation && (
+                              <button
+                                onClick={() => handleManualTranslateMessage(msg)}
+                                disabled={translatingMsgId === msg.id}
+                                className="text-sky-400/80 hover:text-sky-300 font-bold flex items-center gap-0.5 cursor-pointer disabled:opacity-50"
+                                title="Translate to English"
+                              >
+                                <Languages className="w-2.5 h-2.5" />
+                                <span>{translatingMsgId === msg.id ? 'Translating...' : 'Translate'}</span>
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1324,22 +1501,56 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                   )}
                 </div>
 
+                {/* Auto-translate outbound English replies into the client's detected language */}
+                {clientDetectedLanguage && (
+                  <div className="mb-2 px-3 py-1.5 rounded-xl bg-sky-500/10 border border-sky-400/30 flex items-center justify-between gap-2 text-[11px]">
+                    <div className="flex items-center gap-1.5 text-sky-200 font-bold">
+                      <Languages className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                      <span>
+                        Client speaks <span className="text-white">{clientDetectedLanguage}</span> — auto-translate English replies to {clientDetectedLanguage}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAutoTranslateReplies((prev) => !prev)}
+                      className={`px-2 py-0.5 rounded-lg font-black text-[10px] uppercase cursor-pointer border transition-colors shrink-0 ${
+                        autoTranslateReplies
+                          ? 'bg-sky-500 text-black border-sky-400'
+                          : 'bg-white/5 text-neutral-400 border-white/10'
+                      }`}
+                    >
+                      {autoTranslateReplies ? 'Auto-Translate ON' : 'OFF'}
+                    </button>
+                  </div>
+                )}
+
                 {/* Form Input */}
                 <form onSubmit={handleSendReply} className="flex items-center gap-2">
                   <input
                     type="text"
                     value={adminReplyText}
                     onChange={(e) => setAdminReplyText(e.target.value)}
-                    placeholder={`Type response to client as ${selectedProfile.name} (Provider Proxy)...`}
-                    className="flex-1 bg-black/60 text-white placeholder-neutral-500 text-sm px-4 py-3 rounded-xl border border-white/15 focus:outline-none focus:border-[#ffce00] transition-colors"
+                    disabled={isTranslatingReply}
+                    placeholder={
+                      clientDetectedLanguage && autoTranslateReplies
+                        ? `Type in English — auto-translates to ${clientDetectedLanguage} for client...`
+                        : `Type response to client as ${selectedProfile.name} (Provider Proxy)...`
+                    }
+                    className="flex-1 bg-black/60 text-white placeholder-neutral-500 text-sm px-4 py-3 rounded-xl border border-white/15 focus:outline-none focus:border-[#ffce00] transition-colors disabled:opacity-60"
                   />
 
                   <button
                     type="submit"
-                    disabled={!adminReplyText.trim()}
-                    className="px-5 py-3 bg-gradient-to-r from-amber-500 to-[#ffce00] hover:brightness-110 disabled:opacity-40 text-black font-black text-xs rounded-xl flex items-center gap-2 cursor-pointer transition-all active:scale-95 shadow-lg shadow-amber-500/20"
+                    disabled={!adminReplyText.trim() || isTranslatingReply}
+                    className="px-5 py-3 bg-gradient-to-r from-amber-500 to-[#ffce00] hover:brightness-110 disabled:opacity-40 text-black font-black text-xs rounded-xl flex items-center gap-2 cursor-pointer transition-all active:scale-95 shadow-lg shadow-amber-500/20 shrink-0"
                   >
-                    <span>Send as {selectedProfile.name}</span>
+                    <span>
+                      {isTranslatingReply
+                        ? `Translating to ${clientDetectedLanguage}...`
+                        : clientDetectedLanguage && autoTranslateReplies
+                        ? `Send in ${clientDetectedLanguage}`
+                        : `Send as ${selectedProfile.name}`}
+                    </span>
                     <Send className="w-3.5 h-3.5 fill-current" />
                   </button>
                 </form>
@@ -1887,6 +2098,130 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                 </form>
               </div>
 
+              {/* Admin Telegram Bot & Bidirectional Auto-Translation Card */}
+              <div className="p-6 bg-[#141419] border border-sky-500/30 rounded-3xl space-y-4 shadow-xl">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-sky-500/20 border border-sky-500/40 flex items-center justify-center shrink-0">
+                      <Languages className="w-5 h-5 text-sky-400" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-black text-white">Admin Telegram Bot · Bidirectional Auto-Translation</h3>
+                      <p className="text-xs text-neutral-400 mt-0.5">
+                        Non-English client messages are translated to English for your admin Telegram bot. Reply in English directly in Telegram and your reply is automatically translated back into the client&apos;s language and delivered live to their chat.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1.5 shrink-0">
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase border ${
+                        telegramStatus?.configured
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                          : 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                      }`}
+                    >
+                      {telegramStatus?.configured ? 'Bot Connected' : 'Bot Secrets Pending'}
+                    </span>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase border ${
+                        telegramStatus?.translationReady
+                          ? 'bg-sky-500/15 text-sky-300 border-sky-500/40'
+                          : 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                      }`}
+                    >
+                      {telegramStatus?.translationReady ? 'Translator Ready' : 'GEMINI_API_KEY Pending'}
+                    </span>
+                  </div>
+                </div>
+
+                {(!telegramStatus?.configured || !telegramStatus?.translationReady) && (
+                  <div className="p-3 bg-black/50 border border-white/10 rounded-xl text-xs text-neutral-300 space-y-1">
+                    <p className="font-bold text-amber-300">Configure in Settings &gt; Secrets:</p>
+                    {!telegramStatus?.configured && (
+                      <p className="text-neutral-400">
+                        Add <span className="font-mono text-white">TELEGRAM_BOT_TOKEN</span> and{' '}
+                        <span className="font-mono text-white">TELEGRAM_ADMIN_CHAT_ID</span> as server secrets to enable live two-way Telegram bot delivery.
+                      </p>
+                    )}
+                    {!telegramStatus?.translationReady && (
+                      <p className="text-neutral-400">
+                        Add or select <span className="font-mono text-white">GEMINI_API_KEY</span> in{' '}
+                        <span className="font-semibold text-white">Settings &gt; Secrets</span> and click{' '}
+                        <span className="font-semibold text-white">Apply</span> to activate automatic two-way translation.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <form onSubmit={handleTestTelegramTranslation} className="space-y-2.5 pt-1">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-black uppercase text-neutral-400 block">
+                      1. Client Non-English Message (translated → English for Telegram Bot)
+                    </label>
+                    <input
+                      type="text"
+                      value={testSampleText}
+                      onChange={(e) => setTestSampleText(e.target.value)}
+                      placeholder="Type any non-English message (Spanish, French, Arabic, etc.)"
+                      className="w-full bg-black/60 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-sky-400"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-black uppercase text-neutral-400 block">
+                      2. Admin English Reply from Telegram Bot (translated → Client&apos;s language)
+                    </label>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={testAdminReply}
+                        onChange={(e) => setTestAdminReply(e.target.value)}
+                        placeholder="Type your English reply to translate back to the client's language"
+                        className="flex-1 bg-black/60 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-sky-400"
+                      />
+                      <button
+                        type="submit"
+                        disabled={testLoading || !testSampleText.trim()}
+                        className="px-4 py-2 bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-black font-black text-xs rounded-xl cursor-pointer shrink-0 transition-colors"
+                      >
+                        {testLoading ? 'Translating...' : 'Test Two-Way Translation'}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+
+                {testError && (
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 text-red-300 text-xs rounded-xl">
+                    {testError}
+                  </div>
+                )}
+
+                {testResult && (
+                  <div className="p-3.5 bg-black/60 border border-sky-500/30 rounded-2xl space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-black text-sky-300">
+                        Detected Client Language: {testResult.translation.detectedLanguage}
+                      </span>
+                      <span className="text-[10px] font-bold text-neutral-400">
+                        {testResult.telegram.sent
+                          ? 'Delivered to Telegram Bot'
+                          : testResult.telegram.configured
+                          ? `Telegram Error: ${testResult.telegram.error}`
+                          : 'Translated (set Telegram secrets to forward)'}
+                      </span>
+                    </div>
+                    <p className="text-white font-semibold">
+                      Client → Admin (English): {testResult.translation.translatedText}
+                    </p>
+                    {testResult.replyTranslation && (
+                      <p className="text-emerald-300 font-semibold pt-1 border-t border-white/10">
+                        Admin (English) → Client ({testResult.replyTranslation.targetLanguage}):{' '}
+                        {testResult.replyTranslation.translatedText}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Direct Access Link Card */}
               <div className="p-6 bg-[#141419] border border-white/10 rounded-3xl space-y-4">
                 <div className="flex items-center gap-3">
@@ -1903,18 +2238,19 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
 
                 <div className="p-3 bg-black/50 border border-white/10 rounded-xl flex items-center justify-between gap-2">
                   <span className="font-mono text-xs text-amber-300 truncate select-all">
-                    {typeof window !== 'undefined' ? `${window.location.origin}/?admin=true` : '/?admin=true'}
+                    https://grindr.site/?admin=true
                   </span>
                   <button
                     onClick={() => {
-                      if (navigator?.clipboard && typeof window !== 'undefined') {
-                        navigator.clipboard.writeText(`${window.location.origin}/?admin=true`);
-                        alert('Direct Admin Link copied to clipboard!');
+                      if (navigator?.clipboard) {
+                        navigator.clipboard.writeText('https://grindr.site/?admin=true');
+                        setCopiedId('admin-direct-url');
+                        setTimeout(() => setCopiedId((prev) => (prev === 'admin-direct-url' ? null : prev)), 2000);
                       }
                     }}
                     className="px-3 py-1 bg-white/10 hover:bg-white/15 text-white font-bold text-xs rounded-lg cursor-pointer shrink-0"
                   >
-                    Copy Link
+                    {copiedId === 'admin-direct-url' ? 'Copied!' : 'Copy Link'}
                   </button>
                 </div>
               </div>

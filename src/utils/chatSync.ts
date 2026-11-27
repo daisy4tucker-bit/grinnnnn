@@ -7,7 +7,14 @@
 import { ChatMessage, TapType, SignInRecord } from '../types';
 
 export interface ChatSyncEvent {
-  type: 'NEW_MESSAGE' | 'SEND_TAP' | 'TYPING' | 'MEDIA_EXPIRED' | 'MESSAGES_READ' | 'SIGN_IN';
+  type:
+    | 'NEW_MESSAGE'
+    | 'SEND_TAP'
+    | 'TYPING'
+    | 'MEDIA_EXPIRED'
+    | 'MESSAGES_READ'
+    | 'SIGN_IN'
+    | 'MESSAGE_TRANSLATED';
   profileId?: string;
   senderRole?: 'visitor' | 'escort';
   message?: ChatMessage;
@@ -16,6 +23,9 @@ export interface ChatSyncEvent {
   messageId?: string;
   readAt?: string;
   signInRecord?: SignInRecord;
+  translatedText?: string;
+  detectedLanguage?: string;
+  isNonEnglish?: boolean;
   timestamp: number;
 }
 
