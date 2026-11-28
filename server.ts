@@ -564,6 +564,249 @@ async function startServer() {
     }
   });
 
+  // Country ISO-2 code -> primary language code map for automatic visitor localization
+  const COUNTRY_TO_LANGUAGE: Record<string, string> = {
+    US: 'en', GB: 'en', CA: 'en', AU: 'en', NZ: 'en', IE: 'en', ZA: 'en', NG: 'en', GH: 'en', KE: 'en', SG: 'en', JM: 'en',
+    ES: 'es', MX: 'es', AR: 'es', CO: 'es', CL: 'es', PE: 'es', VE: 'es', EC: 'es', GT: 'es', CU: 'es', DO: 'es', BO: 'es', HN: 'es', PY: 'es', SV: 'es', NI: 'es', CR: 'es', PA: 'es', UY: 'es', PR: 'es',
+    FR: 'fr', MC: 'fr', BE: 'fr', LU: 'fr', SN: 'fr', CI: 'fr', CM: 'fr', ML: 'fr', BF: 'fr', NE: 'fr', CD: 'fr', CG: 'fr', MG: 'fr', HT: 'fr',
+    BR: 'pt', PT: 'pt', AO: 'pt', MZ: 'pt', CV: 'pt',
+    DE: 'de', AT: 'de', CH: 'de', LI: 'de',
+    IT: 'it', SM: 'it', VA: 'it',
+    SA: 'ar', AE: 'ar', EG: 'ar', MA: 'ar', DZ: 'ar', TN: 'ar', IQ: 'ar', JO: 'ar', KW: 'ar', QA: 'ar', OM: 'ar', BH: 'ar', LB: 'ar', LY: 'ar', SD: 'ar', YE: 'ar',
+    RU: 'ru', BY: 'ru', KZ: 'ru', KG: 'ru',
+    CN: 'zh', TW: 'zh', HK: 'zh', MO: 'zh',
+    JP: 'ja',
+    KR: 'ko',
+    IN: 'hi',
+    TR: 'tr', CY: 'tr',
+    NL: 'nl', SR: 'nl',
+    PL: 'pl',
+    TH: 'th',
+    VN: 'vi',
+    ID: 'id',
+    UA: 'uk',
+    IL: 'he',
+  };
+
+  const SUPPORTED_SITE_LANGS = new Set([
+    'en', 'es', 'fr', 'pt', 'de', 'it', 'ar', 'ru', 'zh', 'ja', 'ko', 'hi', 'tr', 'nl', 'pl', 'th', 'vi', 'id', 'uk', 'he',
+  ]);
+
+  const MAX_SITE_CACHE_ENTRIES = 10000;
+  const siteTranslationCache = new Map<string, string>();
+
+  function getCachedSiteTranslation(langCode: string, text: string): string | undefined {
+    return siteTranslationCache.get(`${langCode}::${text}`);
+  }
+
+  function setCachedSiteTranslation(langCode: string, text: string, translated: string) {
+    const key = `${langCode}::${text}`;
+    siteTranslationCache.set(key, translated);
+    if (siteTranslationCache.size > MAX_SITE_CACHE_ENTRIES) {
+      const oldestKey = siteTranslationCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        siteTranslationCache.delete(oldestKey);
+      }
+    }
+  }
+
+  function parseAcceptLanguage(header: string | undefined): string | null {
+    if (!header) return null;
+    const candidates = header
+      .split(',')
+      .map((part) => {
+        const [tagPart, ...params] = part.trim().split(';');
+        const qParam = params.find((p) => p.trim().startsWith('q='));
+        const q = qParam ? parseFloat(qParam.trim().slice(2)) : 1;
+        const primary = tagPart.trim().toLowerCase().split('-')[0];
+        return { primary, q: Number.isFinite(q) ? q : 0 };
+      })
+      .sort((a, b) => b.q - a.q);
+
+    for (const c of candidates) {
+      if (SUPPORTED_SITE_LANGS.has(c.primary)) {
+        return c.primary;
+      }
+    }
+    return null;
+  }
+
+  // Detect visitor country and browser language preference from request headers
+  app.get('/api/locale/detect', (req: Request, res: Response) => {
+    const countryHeaderCandidates = [
+      req.headers['x-appengine-country'],
+      req.headers['cf-ipcountry'],
+      req.headers['x-vercel-ip-country'],
+      req.headers['x-country-code'],
+      req.headers['x-geo-country'],
+      req.headers['fastly-client-country'],
+      req.headers['x-cloudfront-viewer-country'],
+    ];
+
+    let countryCode: string | null = null;
+    for (const raw of countryHeaderCandidates) {
+      const val = (Array.isArray(raw) ? raw[0] : raw || '').trim().toUpperCase();
+      if (/^[A-Z]{2}$/.test(val) && val !== 'ZZ' && val !== 'XX' && val !== 'T1') {
+        countryCode = val;
+        break;
+      }
+    }
+
+    const countryLanguage = countryCode ? COUNTRY_TO_LANGUAGE[countryCode] || null : null;
+    const acceptLangHeader = Array.isArray(req.headers['accept-language'])
+      ? req.headers['accept-language'][0]
+      : req.headers['accept-language'];
+    const browserLanguage = parseAcceptLanguage(acceptLangHeader);
+
+    let recommendedLanguage = 'en';
+    let source: 'country' | 'browser' | 'default' = 'default';
+
+    if (countryLanguage && countryLanguage !== 'en') {
+      recommendedLanguage = countryLanguage;
+      source = 'country';
+    } else if (browserLanguage && browserLanguage !== 'en') {
+      recommendedLanguage = browserLanguage;
+      source = 'browser';
+    } else if (countryLanguage) {
+      recommendedLanguage = countryLanguage;
+      source = 'country';
+    } else if (browserLanguage) {
+      recommendedLanguage = browserLanguage;
+      source = 'browser';
+    }
+
+    res.json({
+      countryCode,
+      countryLanguage,
+      browserLanguage,
+      recommendedLanguage,
+      source,
+    });
+  });
+
+  // Batch-translate website UI strings and profile copy into the visitor's target language
+  app.post('/api/translate/batch', async (req: Request, res: Response) => {
+    try {
+      const targetCode = sanitizeString(req.body?.targetCode, 10).toLowerCase();
+      const targetLanguage = sanitizeString(req.body?.targetLanguage, 60);
+      const rawStrings = Array.isArray(req.body?.strings) ? req.body.strings : [];
+
+      if (!targetCode || !targetLanguage || !SUPPORTED_SITE_LANGS.has(targetCode)) {
+        res.status(400).json({ error: 'Valid targetCode and targetLanguage are required.' });
+        return;
+      }
+
+      const uniqueStrings: string[] = [];
+      const seen = new Set<string>();
+      for (const item of rawStrings) {
+        if (typeof item !== 'string') continue;
+        const cleaned = item.trim().slice(0, 1200);
+        if (!cleaned || seen.has(cleaned)) continue;
+        seen.add(cleaned);
+        uniqueStrings.push(cleaned);
+        if (uniqueStrings.length >= 60) break;
+      }
+
+      if (uniqueStrings.length === 0 || targetCode === 'en') {
+        const passthrough: Record<string, string> = {};
+        for (const s of uniqueStrings) passthrough[s] = s;
+        res.json({ targetCode, targetLanguage, translations: passthrough });
+        return;
+      }
+
+      const translations: Record<string, string> = {};
+      const missing: string[] = [];
+
+      for (const str of uniqueStrings) {
+        const cached = getCachedSiteTranslation(targetCode, str);
+        if (cached) {
+          translations[str] = cached;
+        } else {
+          missing.push(str);
+        }
+      }
+
+      if (missing.length > 0) {
+        const ai = getGeminiClient();
+        if (!ai) {
+          res.status(503).json({
+            error: 'Translation service is unavailable.',
+            translations,
+          });
+          return;
+        }
+
+        const numberedPayload = missing.map((text, idx) => ({ id: idx, text }));
+
+        const response = await ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents:
+            `Translate each UI or profile string below from English into natural, idiomatic ${targetLanguage} (locale code: ${targetCode}).\n` +
+            `Rules:\n` +
+            `- Preserve brand names ("Grindr", "Grindr LLC", "Grindr Web", "RentMen", "PrEP", "SSL"), usernames, emails, URLs, numbers, units, and emojis.\n` +
+            `- Keep UI labels concise so buttons and badges fit cleanly.\n` +
+            `- Return an array with the exact same "id" for every item.\n\n` +
+            `Input JSON:\n${JSON.stringify(numberedPayload)}`,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            systemInstruction:
+              'You are a professional website localization engine. Translate every input item accurately and naturally into the target language without adding explanations or altering brand names.',
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                items: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      id: { type: Type.INTEGER },
+                      translated: { type: Type.STRING },
+                    },
+                    required: ['id', 'translated'],
+                  },
+                },
+              },
+              required: ['items'],
+            },
+          },
+        });
+
+        const rawJson = (response.text ?? '{}').trim();
+        const parsed = JSON.parse(rawJson) as {
+          items?: Array<{ id?: number; translated?: string }>;
+        };
+
+        if (Array.isArray(parsed.items)) {
+          for (const item of parsed.items) {
+            if (
+              typeof item.id === 'number' &&
+              item.id >= 0 &&
+              item.id < missing.length &&
+              typeof item.translated === 'string' &&
+              item.translated.trim()
+            ) {
+              const original = missing[item.id];
+              const translated = item.translated.trim();
+              translations[original] = translated;
+              setCachedSiteTranslation(targetCode, original, translated);
+            }
+          }
+        }
+      }
+
+      res.json({
+        targetCode,
+        targetLanguage,
+        translations,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Batch translation failed.';
+      const statusCode = !getGeminiApiKey() ? 503 : 500;
+      res.status(statusCode).json({ error: message });
+    }
+  });
+
   // Auto-translate non-English messages to English and forward to the admin Telegram bot
   app.post('/api/telegram/notify', async (req: Request, res: Response) => {
     try {

@@ -88,10 +88,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     onLoginSuccess(emailOrPhone, locationCoords);
   };
 
-  const handleDemoLogin = () => {
-    onLoginSuccess('alex.demo@web.app', locationCoords);
-  };
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200"
@@ -276,18 +272,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 Sign In
               </button>
             </form>
-
-            {/* Quick Demo Access */}
-            <div className="mt-4 pt-4 border-t border-white/10">
-              <button
-                type="button"
-                onClick={handleDemoLogin}
-                className="w-full py-2.5 bg-white/5 hover:bg-white/10 border border-white/10 text-neutral-200 hover:text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-[#ffce00]" />
-                <span>Explore as Demo Account (Alex)</span>
-              </button>
-            </div>
           </div>
         )}
       </div>

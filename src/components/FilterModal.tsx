@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, RotateCcw, Check, SlidersHorizontal } from 'lucide-react';
+import { X, RotateCcw, SlidersHorizontal, Crown } from 'lucide-react';
 import { FilterState } from '../types';
 import { ALL_TRIBES, LOOKING_FOR_OPTIONS } from '../data/mockProfiles';
 
@@ -74,6 +74,19 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                 type="checkbox"
                 checked={filters.photosOnly}
                 onChange={(e) => onChange({ ...filters, photosOnly: e.target.checked })}
+                className="w-4 h-4 accent-[#ffce00] rounded cursor-pointer"
+              />
+            </label>
+
+            <label className="flex items-center justify-between cursor-pointer pt-1 border-t border-white/5">
+              <span className="flex items-center gap-1.5 font-bold text-white">
+                <Crown className="w-3.5 h-3.5 text-[#ffce00] shrink-0" />
+                <span>VIP / Featured Only</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={Boolean(filters.vipOnly)}
+                onChange={(e) => onChange({ ...filters, vipOnly: e.target.checked })}
                 className="w-4 h-4 accent-[#ffce00] rounded cursor-pointer"
               />
             </label>

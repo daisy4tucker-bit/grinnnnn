@@ -29,6 +29,8 @@ export interface Profile {
     spotify?: string;
   };
   isFavorite?: boolean;
+  isVip?: boolean;
+  isPhotoVerified?: boolean;
   hasAudioNote?: boolean;
   audioDuration?: string;
   videoUrl?: string;
@@ -98,6 +100,7 @@ export interface Conversation {
 export interface FilterState {
   onlineOnly: boolean;
   photosOnly: boolean;
+  vipOnly?: boolean;
   maxDistanceKm: number;
   minAge: number;
   maxAge: number;

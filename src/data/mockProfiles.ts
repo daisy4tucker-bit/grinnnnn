@@ -121,6 +121,8 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: 'derek-muscular',
     name: 'Derek',
+    isVip: true,
+    isPhotoVerified: true,
     age: 24,
     distance: '30m away',
     distanceMeters: 30,
@@ -216,6 +218,8 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: 'jean-paul',
     name: 'Jean-Paul',
+    isVip: true,
+    isPhotoVerified: true,
     age: 43,
     distance: '45m away',
     distanceMeters: 45,
@@ -324,6 +328,8 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: 'nyjah',
     name: 'Nyjah',
+    isVip: true,
+    isPhotoVerified: true,
     age: 28,
     distance: '230m away',
     distanceMeters: 230,
@@ -487,6 +493,8 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: 'valentina-trans',
     name: 'Valentina',
+    isVip: true,
+    isPhotoVerified: true,
     age: 25,
     distance: '180m away',
     distanceMeters: 180,
@@ -592,6 +600,8 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: 'sasha-trans',
     name: 'Sasha',
+    isVip: true,
+    isPhotoVerified: true,
     age: 27,
     distance: '480m away',
     distanceMeters: 480,
@@ -827,6 +837,8 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: 'elena-trans',
     name: 'Elena',
+    isVip: true,
+    isPhotoVerified: true,
     age: 29,
     distance: '1.2km away',
     distanceMeters: 1200,
@@ -926,6 +938,8 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: 'massage-new-2',
     name: 'Sofia-Magictouch',
+    isVip: true,
+    isPhotoVerified: true,
     age: 29,
     distance: '600m away',
     distanceMeters: 600,
@@ -968,6 +982,8 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: 'massage-new-3',
     name: 'Camila-Star',
+    isVip: true,
+    isPhotoVerified: true,
     age: 32,
     distance: '800m away',
     distanceMeters: 800,
@@ -1004,6 +1020,8 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: 'massage-new-8',
     name: 'Elena-Star',
+    isVip: true,
+    isPhotoVerified: true,
     age: 28,
     distance: '500m away',
     distanceMeters: 500,

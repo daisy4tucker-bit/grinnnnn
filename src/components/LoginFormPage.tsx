@@ -4,6 +4,7 @@ import {
   Lock, AlertCircle, Compass, Sparkles, Navigation
 } from 'lucide-react';
 import { GrindrLogo } from './GrindrLogo';
+import { LanguageSelector } from './LanguageSelector';
 
 interface LoginFormPageProps {
   onLoginSuccess: (userData: {
@@ -118,7 +119,8 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <LanguageSelector variant="dark" compact align="right" />
           <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] font-semibold text-neutral-300">
             <ShieldCheck className="w-3.5 h-3.5 text-[#00e676]" />
             <span className="hidden xs:inline">100% Discreet & Encrypted</span>

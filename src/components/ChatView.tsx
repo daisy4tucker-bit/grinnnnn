@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { 
   X, Send, ArrowLeft, Flame, Image as ImageIcon,
   MapPin, Mic, Video, Eye, Lock, Check, CheckCheck, Play, Pause,
-  Upload, Shield
+  Upload, Shield, BadgeCheck
 } from 'lucide-react';
 import { Profile, ChatMessage, TapType } from '../types';
 import { MediaViewerModal } from './MediaViewerModal';
@@ -269,6 +269,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <span className="font-extrabold text-white text-sm group-hover:text-[#ffce00] transition-colors truncate">
                   {profile.name}, {profile.age}
                 </span>
+                <BadgeCheck className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span className="px-1.5 py-0.2 bg-[#ffce00]/20 text-[#ffce00] text-[9px] font-black rounded border border-[#ffce00]/40 shrink-0">
                   PRIVATE
                 </span>
@@ -779,19 +780,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
       {/* ============================================================ */}
       {/* 5. MESSAGE INPUT FORM (NORMAL USER CHAT INPUT) */}
       {/* ============================================================ */}
-      <form onSubmit={handleSend} className="p-3 bg-[#141416] border-t border-white/10 flex items-center gap-2 shrink-0">
+      <form onSubmit={handleSend} className="px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-[#141416] border-t border-white/10 flex items-center gap-2 shrink-0">
         <input
           type="text"
           value={inputText}
           onChange={(e) => handleInputChange(e.target.value)}
           placeholder={`Message ${profile.name}...`}
-          className="flex-1 bg-black/40 text-white placeholder-neutral-500 text-sm px-4 py-2.5 rounded-xl border border-white/10 focus:outline-none focus:border-[#ffce00] transition-colors"
+          className="flex-1 bg-black/40 text-white placeholder-neutral-500 text-base sm:text-sm px-4 py-2.5 rounded-xl border border-white/10 focus:outline-none focus:border-[#ffce00] transition-colors"
         />
 
         <button
           type="submit"
           disabled={!inputText.trim()}
-          className="px-4 py-2.5 bg-[#ffce00] disabled:bg-neutral-800 disabled:text-neutral-600 text-black rounded-xl font-black text-xs transition-all disabled:opacity-50 hover:bg-[#e6ba00] active:scale-95 flex items-center gap-1.5 cursor-pointer shrink-0"
+          className="px-4 py-2.5 bg-[#ffce00] disabled:bg-neutral-800 disabled:text-neutral-600 text-black rounded-xl font-black text-xs transition-all disabled:opacity-50 hover:bg-[#e6ba00] active:scale-95 flex items-center gap-1.5 cursor-pointer shrink-0 min-h-[42px]"
           aria-label="Send"
         >
           <span>Send</span>

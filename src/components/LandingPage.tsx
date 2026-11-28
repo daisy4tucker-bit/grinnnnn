@@ -7,6 +7,7 @@ import { GrindrLogo } from './GrindrLogo';
 import { Profile } from '../types';
 import { InfoModalType } from './InfoModal';
 import { ProfileCarousel } from './ProfileCarousel';
+import { LanguageSelector } from './LanguageSelector';
 
 interface LandingPageProps {
   profiles: Profile[];
@@ -16,7 +17,6 @@ interface LandingPageProps {
   onOpenGetApp: () => void;
   onOpenUnlimited: () => void;
   onOpenInfo: (type: InfoModalType) => void;
-  onOpenBackendAccess?: () => void;
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({
@@ -27,7 +27,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onOpenGetApp,
   onOpenUnlimited,
   onOpenInfo,
-  onOpenBackendAccess,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -36,21 +35,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* ============================================================ */}
       {/* MOBILE TOP BAR (visible on < lg) */}
       {/* ============================================================ */}
-      <header className="lg:hidden sticky top-0 z-40 bg-[#ffce00] text-black px-4 py-3 flex items-center justify-between shadow-md">
-        <div className="flex items-center gap-2">
-          <GrindrLogo height={26} color="#000000" />
+      <header className="lg:hidden sticky top-0 z-40 bg-[#ffce00] text-black px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-md">
+        <div className="flex items-center gap-2 shrink-0">
+          <GrindrLogo height={24} color="#000000" />
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <LanguageSelector variant="yellow" compact align="right" />
           <button
             onClick={onOpenWebClient}
-            className="px-3.5 py-1.5 bg-black text-white text-xs font-black rounded-full hover:bg-neutral-800 transition-transform active:scale-95"
+            className="px-3 py-2 bg-black text-white text-xs font-black rounded-full hover:bg-neutral-800 transition-transform active:scale-95 whitespace-nowrap cursor-pointer"
           >
-            Sign up / Log in with Web
+            Log in / Sign up
           </button>
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="p-1.5 rounded-lg text-black hover:bg-black/10 transition-colors"
+            className="p-2 rounded-lg text-black hover:bg-black/10 transition-colors cursor-pointer"
             aria-label="Toggle Navigation"
           >
             {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
@@ -71,7 +71,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             <div>
-              <div className="flex items-center justify-between pb-6 border-b border-black/15">
+              <div className="flex items-center justify-between pb-5 border-b border-black/15">
                 <GrindrLogo height={30} color="#000000" />
                 <button 
                   onClick={() => setMobileMenuOpen(false)}
@@ -79,6 +79,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 >
                   <X className="w-6 h-6" />
                 </button>
+              </div>
+
+              <div className="pt-4">
+                <LanguageSelector variant="yellow" align="left" />
               </div>
 
               {/* Navigation Items on Mobile */}
@@ -208,8 +212,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       <aside className="hidden lg:flex w-72 xl:w-80 shrink-0 bg-[#ffce00] text-black flex-col justify-between p-8 min-h-screen sticky top-0 h-screen overflow-y-auto select-none border-r border-black/10">
         <div>
           {/* Logo */}
-          <div className="mb-10">
+          <div className="mb-6">
             <GrindrLogo height={36} color="#000000" />
+          </div>
+
+          {/* Language Switcher */}
+          <div className="mb-7">
+            <LanguageSelector variant="yellow" align="left" />
           </div>
 
           {/* Navigation Links */}
@@ -352,9 +361,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* ============================================================ */}
       {/* MAIN RIGHT SECTION (Radar & Profile Canvas) */}
       {/* ============================================================ */}
-      <main className="flex-1 bg-world-dots min-h-screen flex flex-col justify-between overflow-x-hidden pt-8 lg:pt-12">
+      <main className="flex-1 bg-world-dots min-h-screen flex flex-col justify-between overflow-x-hidden pt-4 sm:pt-6 lg:pt-8">
         {/* Hero Content with requested headline, copy, and carousel */}
-        <div className="px-4 sm:px-8 lg:px-10 py-4 max-w-7xl mx-auto w-full">
+        <div className="px-3.5 sm:px-8 lg:px-10 py-3 sm:py-4 max-w-7xl mx-auto w-full">
+          {/* Prominent Desktop Top-Right Language Switcher Bar */}
+          <div className="hidden lg:flex items-center justify-end mb-3 max-w-4xl">
+            <LanguageSelector variant="hero" align="right" />
+          </div>
+
           {/* Eye-catching Hero Information Card */}
           <div className="relative mb-4 p-5 sm:p-7 md:p-8 rounded-3xl bg-gradient-to-br from-neutral-900/90 via-[#141417]/80 to-black/60 border border-white/15 backdrop-blur-xl shadow-2xl overflow-hidden max-w-4xl">
             {/* Ambient golden glow flare */}
@@ -429,7 +443,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </h2>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="p-6 bg-white/3 border border-white/10 rounded-3xl hover:border-white/20 transition-colors">
                 <div className="w-12 h-12 rounded-2xl bg-[#ffce00] text-black flex items-center justify-center font-black mb-4">
                   <Globe className="w-6 h-6 text-black" />
@@ -438,31 +452,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <p className="text-neutral-400 text-sm leading-relaxed">
                   Discover guys within meters of you. Browse with customizable distance filters, tribes, and real-time online status.
                 </p>
-              </div>
-
-              <div 
-                onClick={() => onOpenPrivateChat ? onOpenPrivateChat() : onOpenWebClient()}
-                className="p-6 bg-white/3 border border-white/10 rounded-3xl hover:border-[#ffce00]/60 hover:bg-white/5 transition-all cursor-pointer group relative overflow-hidden"
-              >
-                <div className="flex items-start justify-between mb-4">
-                  <div className="w-12 h-12 rounded-2xl bg-[#ffce00] text-black flex items-center justify-center font-black group-hover:scale-105 transition-transform">
-                    <MessageSquare className="w-6 h-6 text-black" />
-                  </div>
-                  <span className="px-2.5 py-1 bg-[#ffce00]/20 text-[#ffce00] border border-[#ffce00]/40 rounded-full text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
-                    <Lock className="w-3 h-3" /> Live Demo
-                  </span>
-                </div>
-                <h3 className="text-lg font-bold text-white mb-2 group-hover:text-[#ffce00] transition-colors flex items-center gap-2">
-                  <span>Secure Private Chat</span>
-                  <span className="text-xs font-bold text-[#ffce00] opacity-0 group-hover:opacity-100 transition-opacity">→</span>
-                </h3>
-                <p className="text-neutral-400 text-sm leading-relaxed mb-4">
-                  Send expiring view-once photos, quick taps (🔥 Flame, 😈 Looking), video clips, voice notes, and share pins with end-to-end peace of mind.
-                </p>
-                <div className="flex items-center gap-2 text-xs font-black text-[#ffce00]">
-                  <span>Launch Private Chat Suite</span>
-                  <span>→</span>
-                </div>
               </div>
 
               <div className="p-6 bg-white/3 border border-white/10 rounded-3xl hover:border-white/20 transition-colors">
@@ -502,15 +491,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         {/* Quiet Footer */}
         <footer className="px-6 py-6 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-neutral-500">
           <p>© 2026 Grindr LLC. Grindr is a registered trademark of Grindr LLC.</p>
-          {onOpenBackendAccess && (
-            <button
-              onClick={onOpenBackendAccess}
-              className="px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-black transition-colors cursor-pointer flex items-center gap-1.5"
-              title="Secure login gate for agency operators to respond in absence of providers"
-            >
-              <span>🔒 Admin Dispatch Desk (Secured)</span>
-            </button>
-          )}
         </footer>
       </main>
     </div>

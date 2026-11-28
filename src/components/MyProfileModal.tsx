@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Check, Camera, User, Sparkles, EyeOff } from 'lucide-react';
+import { X, Check, Camera, User, EyeOff } from 'lucide-react';
 import { ALL_TRIBES, LOOKING_FOR_OPTIONS } from '../data/mockProfiles';
 
 export interface MyProfileData {
@@ -24,7 +24,7 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({
   onSave,
   onClose,
 }) => {
-  const [formData, setFormData] = useState<MyProfileData>({ ...myProfile });
+  const [formData, setFormData] = useState<MyProfileData>(myProfile);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   const toggleTribe = (tribe: string) => {
@@ -87,7 +87,7 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({
                 <Camera className="w-5 h-5 text-white" />
               </div>
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="font-bold text-white text-sm">{formData.name || 'Your Name'}, {formData.age}</p>
               <p className="text-neutral-400 text-[11px]">Primary Photo Verified</p>
               <span className="text-[10px] text-[#ffce00] font-semibold">Change photo</span>

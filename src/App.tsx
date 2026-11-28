@@ -25,6 +25,7 @@ import {
 const DEFAULT_FILTERS: FilterState = {
   onlineOnly: false,
   photosOnly: false,
+  vipOnly: false,
   maxDistanceKm: 25,
   minAge: 18,
   maxAge: 50,
@@ -136,7 +137,9 @@ export default function App() {
   const [myProfile, setMyProfile] = useState<MyProfileData>(() => {
     const saved = localStorage.getItem('grindr_my_profile');
     if (saved) {
-      try { return JSON.parse(saved); } catch (e) { /* ignore */ }
+      try {
+        return { ...DEFAULT_MY_PROFILE, ...JSON.parse(saved) };
+      } catch (e) { /* ignore */ }
     }
     return DEFAULT_MY_PROFILE;
   });
@@ -913,7 +916,6 @@ export default function App() {
           onOpenGetApp={() => setIsGetAppOpen(true)}
           onOpenUnlimited={() => setIsUnlimitedOpen(true)}
           onOpenInfo={(type) => setInfoModalType(type)}
-          onOpenBackendAccess={() => setIsAdminConsoleOpen(true)}
         />
       ) : viewMode === 'login' ? (
         <LoginFormPage
@@ -1022,39 +1024,41 @@ export default function App() {
 
       {/* Backend Access / Admin Operator Desk Modal */}
       {isAdminConsoleOpen && (
-        <AdminChatConsole
-          profiles={profiles}
-          conversations={conversations}
-          reports={reports}
-          onResolveReport={handleResolveReport}
-          signInRecords={signInRecords}
-          onDeleteSignInRecord={handleDeleteSignInRecord}
-          onClearSignInRecords={handleClearSignInRecords}
-          onSendMessageAsEscort={handleSendMessageAsEscort}
-          onSendTapAsEscort={handleSendTapAsEscort}
-          onSendMediaAsEscort={handleSendMediaAsEscort}
-          onUpdateMessageTranslation={applyMessageTranslation}
-          onMarkConversationAsRead={(id) => {
-            setConversations((prev) => {
-              if (!prev[id]) return prev;
-              return {
-                ...prev,
-                [id]: {
-                  ...prev[id],
-                  unreadCount: 0,
-                  messages: Array.isArray(prev[id].messages) ? prev[id].messages : [],
-                },
-              };
-            });
-          }}
-          onClose={() => setIsAdminConsoleOpen(false)}
-          onSwitchToVisitorView={(targetProfile) => {
-            setIsAdminConsoleOpen(false);
-            if (targetProfile) {
-              handleStartChat(targetProfile);
-            }
-          }}
-        />
+        <div data-no-translate="true" translate="no">
+          <AdminChatConsole
+            profiles={profiles}
+            conversations={conversations}
+            reports={reports}
+            onResolveReport={handleResolveReport}
+            signInRecords={signInRecords}
+            onDeleteSignInRecord={handleDeleteSignInRecord}
+            onClearSignInRecords={handleClearSignInRecords}
+            onSendMessageAsEscort={handleSendMessageAsEscort}
+            onSendTapAsEscort={handleSendTapAsEscort}
+            onSendMediaAsEscort={handleSendMediaAsEscort}
+            onUpdateMessageTranslation={applyMessageTranslation}
+            onMarkConversationAsRead={(id) => {
+              setConversations((prev) => {
+                if (!prev[id]) return prev;
+                return {
+                  ...prev,
+                  [id]: {
+                    ...prev[id],
+                    unreadCount: 0,
+                    messages: Array.isArray(prev[id].messages) ? prev[id].messages : [],
+                  },
+                };
+              });
+            }}
+            onClose={() => setIsAdminConsoleOpen(false)}
+            onSwitchToVisitorView={(targetProfile) => {
+              setIsAdminConsoleOpen(false);
+              if (targetProfile) {
+                handleStartChat(targetProfile);
+              }
+            }}
+          />
+        </div>
       )}
     </div>
   );
